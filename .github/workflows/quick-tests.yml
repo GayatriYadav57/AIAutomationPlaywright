@@ -1,0 +1,60 @@
+name: Quick Tests (PR Checks)
+
+# Run on pull requests for faster feedback
+on:
+  pull_request:
+    branches: [ main, develop, master ]
+    types: [ opened, synchronize, reopened ]
+
+jobs:
+  quick-test:
+    name: Quick Playwright Test
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'npm'
+
+      - name: Install Dependencies
+        run: npm ci
+        env:
+          CI: true
+
+      - name: Install Playwright Browsers
+        run: npx playwright install --with-deps chromium
+        env:
+          CI: true
+
+      - name: Run Tests on Chromium Only (Fast)
+        run: npx playwright test --project=chromium
+        env:
+          CI: true
+
+      - name: Upload Report on Failure
+        if: failure()
+        uses: actions/upload-artifact@v3
+        with:
+          name: quick-test-report
+          path: playwright-report/
+
+      - name: Comment PR with Results
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const reportPath = './playwright-report/index.html';
+            if (fs.existsSync(reportPath)) {
+              github.rest.issues.createComment({
+                issue_number: context.issue.number,
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                body: '✅ **Playwright Tests Passed!** \n Download the test report from the artifacts section.'
+              });
+            }

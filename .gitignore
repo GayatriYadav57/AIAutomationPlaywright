@@ -1,0 +1,36 @@
+# Dependencies
+node_modules/
+package-lock.json
+yarn.lock
+
+# Test reports
+playwright-report/
+test-results/
+*.html
+*.json
+
+# Screenshots and videos
+screenshots/
+videos/
+
+# OS files
+.DS_Store
+Thumbs.db
+*.log
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.project
+.classpath
+
+# Environment variables
+.env
+.env.local
+
+# Build artifacts
+dist/
+build/

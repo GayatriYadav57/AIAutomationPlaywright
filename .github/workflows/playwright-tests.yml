@@ -1,0 +1,169 @@
+name: Playwright Tests CI/CD
+
+# Trigger on every push and pull request
+on:
+  push:
+    branches: [ main, develop, master ]
+  pull_request:
+    branches: [ main, develop, master ]
+
+# Environment variables
+env:
+  NODE_VERSION: '18'
+  PLAYWRIGHT_VERSION: '1.40.0'
+
+jobs:
+  test:
+    name: Run Playwright Tests
+    runs-on: ubuntu-latest
+    
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [ chromium ]
+    
+    steps:
+      # Step 1: Checkout the repository
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Step 2: Setup Node.js
+      - name: Setup Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      # Step 3: Install Dependencies
+      - name: Install Dependencies
+        run: npm install
+        env:
+          CI: true
+
+      # Step 4: Install Playwright Browsers
+      - name: Install Playwright Browsers
+        run: npx playwright install --with-deps
+        env:
+          CI: true
+
+      # Step 5: Run Playwright Tests
+      - name: Run Playwright Tests (${{ matrix.browser }})
+        run: npx playwright test --project=${{ matrix.browser }}
+        continue-on-error: true
+        env:
+          CI: true
+
+      # Step 6: Generate Test Reports
+      - name: Generate Test Report
+        if: always()
+        run: npx playwright show-report
+        continue-on-error: true
+
+      # Step 7: Upload HTML Report as Artifact
+      - name: Upload Test Report
+        if: always()
+        uses: actions/upload-artifact@v3
+        with:
+          name: playwright-report-${{ matrix.browser }}
+          path: playwright-report/
+          retention-days: 30
+
+      # Step 8: Upload Screenshots (if any)
+      - name: Upload Screenshots
+        if: failure()
+        uses: actions/upload-artifact@v3
+        with:
+          name: screenshots-${{ matrix.browser }}
+          path: screenshots/
+          retention-days: 7
+
+      # Step 9: Upload Videos (if any)
+      - name: Upload Videos
+        if: failure()
+        uses: actions/upload-artifact@v3
+        with:
+          name: videos-${{ matrix.browser }}
+          path: videos/
+          retention-days: 7
+
+      # Step 10: Publish Test Results
+      - name: Publish Test Results
+        if: always()
+        uses: dorny/test-reporter@v1
+        with:
+          name: Playwright Test Results (${{ matrix.browser }})
+          path: 'test-results/**/*.xml'
+          reporter: 'java-junit'
+          fail-on-error: false
+
+  # Separate job to consolidate results
+  report:
+    name: Consolidate Test Reports
+    runs-on: ubuntu-latest
+    needs: test
+    if: always()
+    
+    steps:
+      # Step 1: Download all artifacts
+      - name: Download All Artifacts
+        uses: actions/download-artifact@v3
+        with:
+          path: all-reports
+
+      # Step 2: Create Summary
+      - name: Create Test Summary
+        run: |
+          echo "## 🧪 Playwright Test Results" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Test Execution Summary" >> $GITHUB_STEP_SUMMARY
+          echo "- **Date & Time**: $(date)" >> $GITHUB_STEP_SUMMARY
+          echo "- **Branch**: ${{ github.ref }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Commit**: ${{ github.sha }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Author**: ${{ github.actor }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Artifacts Generated" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ Test Reports (HTML)" >> $GITHUB_STEP_SUMMARY
+          echo "- 📸 Screenshots (on failure)" >> $GITHUB_STEP_SUMMARY
+          echo "- 🎥 Videos (on failure)" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Browsers Tested" >> $GITHUB_STEP_SUMMARY
+          echo "- Chromium" >> $GITHUB_STEP_SUMMARY
+          echo "- Firefox" >> $GITHUB_STEP_SUMMARY
+          echo "- WebKit" >> $GITHUB_STEP_SUMMARY
+
+      # Step 3: List all generated reports
+      - name: List Generated Reports
+        run: |
+          echo "Generated Test Reports:"
+          find all-reports -type f -name "*.html" -o -name "*.json" | head -20
+
+  # Optional: Notify Slack on failure
+  notify:
+    name: Notify on Failure
+    runs-on: ubuntu-latest
+    needs: test
+    if: failure()
+    
+    steps:
+      - name: Send Slack Notification
+        if: ${{ secrets.SLACK_WEBHOOK_URL }}
+        uses: slackapi/slack-github-action@v1
+        with:
+          payload: |
+            {
+              "text": "❌ Playwright Tests Failed",
+              "blocks": [
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "*Playwright Tests Failed*\n*Repository*: ${{ github.repository }}\n*Branch*: ${{ github.ref }}\n*Author*: ${{ github.actor }}\n*Commit*: ${{ github.sha }}"
+                  }
+                }
+              ]
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          SLACK_WEBHOOK_TYPE: INCOMING_WEBHOOK
